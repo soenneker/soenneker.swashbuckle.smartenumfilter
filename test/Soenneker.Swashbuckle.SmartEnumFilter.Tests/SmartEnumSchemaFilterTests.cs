@@ -15,9 +15,22 @@ public class SmartEnumSchemaFilterTests : HostedUnitTest
     }
 
     [Test]
-    public void Default()
+    public async System.Threading.Tasks.Task RegisteredValuesAreSnapshottedAndReapplied()
     {
-
+        string[] names = ["first", "second"];
+        var map = new System.Collections.Generic.Dictionary<System.Type, System.Collections.Generic.IReadOnlyList<string>>
+        {
+            [typeof(string)] = names
+        };
+        var filter = new SmartEnumSchemaFilter(map);
+        var context = new SchemaFilterContext(typeof(string), null!, new SchemaRepository(), null, null);
+        names[0] = "changed";
+        var schema = new OpenApiSchema();
+        filter.Apply(schema, context);
+        await Assert.That(schema.Enum![0]!.ToString()).IsEqualTo("first");
+        schema.Enum.Clear();
+        filter.Apply(schema, context);
+        await Assert.That(schema.Enum!.Count).IsEqualTo(2);
     }
 
     [Test]

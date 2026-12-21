@@ -16,7 +16,7 @@ public sealed class SmartEnumSchemaFilter : ISchemaFilter
     private static readonly ConditionalWeakTable<Type, FieldInfo[]> _fields = new();
     private static readonly FieldInfo[] _notEnum = new FieldInfo[0];
     private readonly Func<Type, FieldInfo[]>? _discover;
-    private readonly Dictionary<Type, IReadOnlyList<string>>? _values;
+    private readonly Dictionary<Type, string[]>? _values;
 
     /// <summary>Discovers enum fields at runtime. Use explicit value registrations when trimming.</summary>
     [RequiresUnreferencedCode("Runtime schema discovery requires preserved enum fields. Supply an explicit type-to-values map.")]
@@ -26,7 +26,14 @@ public sealed class SmartEnumSchemaFilter : ISchemaFilter
     public SmartEnumSchemaFilter(IReadOnlyDictionary<Type, IReadOnlyList<string>> values)
     {
         ArgumentNullException.ThrowIfNull(values);
-        _values = values.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value.ToArray());
+        if (values.GetType() == typeof(Dictionary<Type, IReadOnlyList<string>>))
+        {
+            _values = new Dictionary<Type, string[]>(values.Count);
+            foreach (var pair in (Dictionary<Type, IReadOnlyList<string>>)values)
+                _values.Add(pair.Key, pair.Value.ToArray());
+        }
+        else
+            _values = values.ToDictionary(static pair => pair.Key, static pair => pair.Value.ToArray());
     }
 
     public void Apply(IOpenApiSchema schema, SchemaFilterContext context)
@@ -37,11 +44,11 @@ public sealed class SmartEnumSchemaFilter : ISchemaFilter
         List<JsonNode> entries;
         if (_values is not null)
         {
-            if (!_values.TryGetValue(context.Type, out IReadOnlyList<string>? values))
+            if (!_values.TryGetValue(context.Type, out string[]? values))
                 return;
 
-            entries = new List<JsonNode>(values.Count);
-            for (int i = 0; i < values.Count; i++)
+            entries = new List<JsonNode>(values.Length);
+            for (int i = 0; i < values.Length; i++)
                 entries.Add(JsonValue.Create(values[i])!);
         }
         else
@@ -66,33 +73,19 @@ public sealed class SmartEnumSchemaFilter : ISchemaFilter
     [RequiresUnreferencedCode("Runtime schema discovery requires preserved enum fields.")]
     private static FieldInfo[] Discover(Type type)
     {
-        if (!IsTypeDerivedFromGenericType(type, typeof(Ardalis.SmartEnum.SmartEnum<>)) && !IsTypeDerivedFromGenericType(type, typeof(Ardalis.SmartEnum.SmartEnum<,>)))
-            return _notEnum;
-        return type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
-            .Where(field => field.FieldType == type)
-            .ToArray();
-    }
-
-    private static bool IsTypeDerivedFromGenericType(Type? typeToCheck, Type genericType)
-    {
-        while (true)
+        for (Type? current = type; current is not null; current = current.BaseType)
         {
-            if (typeToCheck == typeof(object))
-            {
-                return false;
-            }
+            if (!current.IsGenericType)
+                continue;
 
-            if (typeToCheck == null)
+            Type definition = current.GetGenericTypeDefinition();
+            if (definition == typeof(Ardalis.SmartEnum.SmartEnum<>) || definition == typeof(Ardalis.SmartEnum.SmartEnum<,>))
             {
-                return false;
+                return type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
+                    .Where(field => field.FieldType == type).ToArray();
             }
-
-            if (typeToCheck.IsGenericType && typeToCheck.GetGenericTypeDefinition() == genericType)
-            {
-                return true;
-            }
-
-            typeToCheck = typeToCheck.BaseType;
         }
+
+        return _notEnum;
     }
 }
