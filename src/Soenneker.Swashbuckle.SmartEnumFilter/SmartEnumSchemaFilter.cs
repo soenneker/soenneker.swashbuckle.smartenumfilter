@@ -81,8 +81,26 @@ public sealed class SmartEnumSchemaFilter : ISchemaFilter
             Type definition = current.GetGenericTypeDefinition();
             if (definition == typeof(Ardalis.SmartEnum.SmartEnum<>) || definition == typeof(Ardalis.SmartEnum.SmartEnum<,>))
             {
-                return type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
-                    .Where(field => field.FieldType == type).ToArray();
+                FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
+                int count = 0;
+                foreach (FieldInfo field in fields)
+                {
+                    if (field.FieldType == type)
+                        count++;
+                }
+                if (count == fields.Length)
+                    return fields;
+                if (count == 0)
+                    return [];
+
+                var matches = new FieldInfo[count];
+                int index = 0;
+                foreach (FieldInfo field in fields)
+                {
+                    if (field.FieldType == type)
+                        matches[index++] = field;
+                }
+                return matches;
             }
         }
 
