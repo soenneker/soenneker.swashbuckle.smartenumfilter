@@ -20,7 +20,8 @@ public sealed class SmartEnumSchemaFilter : ISchemaFilter
 
     /// <summary>Discovers enum fields at runtime. Use explicit value registrations when trimming.</summary>
     [RequiresUnreferencedCode("Runtime schema discovery requires preserved enum fields. Supply an explicit type-to-values map.")]
-    public SmartEnumSchemaFilter() => _discover = static type => _fields.GetValue(type, Discover);
+    public SmartEnumSchemaFilter() => _discover = static type =>
+        _fields.TryGetValue(type, out FieldInfo[]? fields) ? fields : _fields.GetValue(type, Discover);
 
     /// <summary>Uses statically registered schema values without reflection.</summary>
     public SmartEnumSchemaFilter(IReadOnlyDictionary<Type, IReadOnlyList<string>> values)
@@ -82,24 +83,31 @@ public sealed class SmartEnumSchemaFilter : ISchemaFilter
             if (definition == typeof(Ardalis.SmartEnum.SmartEnum<>) || definition == typeof(Ardalis.SmartEnum.SmartEnum<,>))
             {
                 FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
-                int count = 0;
-                foreach (FieldInfo field in fields)
+                int firstOther = 0;
+                while (firstOther < fields.Length && fields[firstOther].FieldType == type)
+                    firstOther++;
+                if (firstOther == fields.Length)
+                    return fields;
+
+                int count = firstOther;
+                for (int i = firstOther + 1; i < fields.Length; i++)
                 {
-                    if (field.FieldType == type)
+                    if (fields[i].FieldType == type)
                         count++;
                 }
-                if (count == fields.Length)
-                    return fields;
+
                 if (count == 0)
                     return [];
 
                 var matches = new FieldInfo[count];
-                int index = 0;
-                foreach (FieldInfo field in fields)
+                fields.AsSpan(0, firstOther).CopyTo(matches);
+                int index = firstOther;
+                for (int i = firstOther + 1; index < count; i++)
                 {
-                    if (field.FieldType == type)
-                        matches[index++] = field;
+                    if (fields[i].FieldType == type)
+                        matches[index++] = fields[i];
                 }
+
                 return matches;
             }
         }
